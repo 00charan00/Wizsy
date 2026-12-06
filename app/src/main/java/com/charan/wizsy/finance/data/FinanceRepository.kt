@@ -313,6 +313,19 @@ class FinanceRepository(context: Context) {
         audit("sms", smsId, "IGNORED")
     }
 
+    /** Ignores several pending messages at once (bulk action in the SMS inbox). Returns how many were ignored. */
+    suspend fun ignoreSmsBulk(smsIds: Collection<String>): Int = db.withTransaction {
+        val now = System.currentTimeMillis()
+        var count = 0
+        smsIds.forEach { id ->
+            dao.smsById(id)?.takeIf { it.status == SmsStatus.PENDING.name }?.let {
+                dao.upsertSms(it.copy(status = SmsStatus.IGNORED.name, processedAt = now)); count++
+            }
+        }
+        if (count > 0) audit("sms", "bulk", "IGNORED", "$count messages")
+        count
+    }
+
     suspend fun restoreSmsToPending(smsId: String) {
         dao.smsById(smsId)?.takeIf { it.transactionId == null }?.let { dao.upsertSms(it.copy(status = SmsStatus.PENDING.name, processedAt = null)) }
     }
@@ -395,7 +408,7 @@ class FinanceRepository(context: Context) {
 
     // ------------------------------------------------------------------ recurring deposits
 
-    suspend fun saveRd(rd: RecurringDepositEntity, isNew: Boolean) = db.withTransaction {
+    suspend fun saveRd(rd: RecurringDepositEntity, isNew: Boolean, past: PastInstallments = PastInstallments.LEAVE_DUE) = db.withTransaction {
         require(rd.name.isNotBlank() && rd.monthlyInstallment > 0 && rd.tenureMonths > 0) { "Name, installment and tenure are required" }
         val start = LocalDate.parse(rd.startDate)
         val fixed = rd.copy(maturityDate = start.plusMonths(rd.tenureMonths.toLong()).toString(), updatedAt = System.currentTimeMillis())
@@ -407,6 +420,30 @@ class FinanceRepository(context: Context) {
             RdInstallmentEntity(rdId = rd.id, installmentNo = n, dueDate = start.plusMonths((n - 1).toLong()).toString(), amount = rd.monthlyInstallment)
         })
         audit("rd", rd.id, if (isNew) "CREATE" else "UPDATE", "${rd.name} ${Money.format(rd.monthlyInstallment)} × ${rd.tenureMonths}")
+        settlePastRdInstallments(fixed, past)
+    }
+
+    /**
+     * Installments due on or before [today] that are still unpaid — typically ones paid before the user started the app.
+     * [PastInstallments.ALREADY_PAID] marks them paid without touching any balance (the money already left the account
+     * before its opening balance was entered); [PastInstallments.DEDUCT_FROM_ACCOUNT] records investment debits from the
+     * linked account, which can take it below zero.
+     */
+    suspend fun settlePastRdInstallments(rd: RecurringDepositEntity, mode: PastInstallments, today: LocalDate = LocalDate.now()) = db.withTransaction {
+        if (mode == PastInstallments.LEAVE_DUE) return@withTransaction
+        val due = dao.installmentsFor(rd.id).filter { it.status == InstallmentStatus.DUE.name && it.dueDate <= today.toString() }
+        val account = rd.linkedAccountId.takeIf { mode == PastInstallments.DEDUCT_FROM_ACCOUNT }
+        due.forEach { i ->
+            if (account == null) {
+                dao.upsertRdInstallment(i.copy(status = InstallmentStatus.PAID.name, paidDate = i.dueDate))
+            } else {
+                val txn = TransactionEntity(date = i.dueDate, amount = i.amount, type = TxnType.INVESTMENT.name, direction = Direction.OUT.name,
+                    accountId = account, rdId = rd.id, description = "${rd.name} installment #${i.installmentNo}", source = TxnSource.SYSTEM.name)
+                dao.upsertTransaction(txn)
+                dao.upsertRdInstallment(i.copy(status = InstallmentStatus.PAID.name, paidDate = i.dueDate, transactionId = txn.id))
+            }
+        }
+        if (due.isNotEmpty()) audit("rd", rd.id, "PAST_INSTALLMENTS_${mode.name}", "${due.size} installments")
     }
 
     /** Pays an installment from the linked account (creates an INVESTMENT transaction — not an expense). */

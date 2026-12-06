@@ -26,6 +26,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.charan.wizsy.finance.domain.Dates
 import com.charan.wizsy.finance.domain.EventStatus
+import com.charan.wizsy.finance.domain.FinanceSnapshot
+import com.charan.wizsy.finance.domain.Ledger
 import com.charan.wizsy.finance.domain.Money
 import java.time.Instant
 import java.time.LocalDate
@@ -284,6 +286,24 @@ fun <T> ChipRow(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Un
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { (v, l) -> FilterChip(selected = v == selected, onClick = { onSelect(v) }, label = { Text(l) }) }
     }
+}
+
+/**
+ * Warns when debiting [debit] from [accountId] would take its calculated balance below zero — usually a sign the
+ * payment happened before the account's opening balance was entered, so it shouldn't be deducted again.
+ */
+@Composable
+fun NegativeBalanceWarning(s: FinanceSnapshot, accountId: String?, debit: Long) {
+    val account = accountId?.let { s.accountById[it] } ?: return
+    val balance = remember(s, accountId) { Ledger.accountBalance(account, s.transactions) }
+    val after = balance - debit
+    if (debit <= 0 || after >= 0) return
+    Text(
+        "${account.name} would go negative (${Money.format(after)}). If this was paid before you entered the account's balance, " +
+            "choose \"Already paid\" instead so it isn't deducted twice.",
+        style = MaterialTheme.typography.bodySmall, color = NegativeColor,
+        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(NegativeColor.copy(alpha = 0.08f)).padding(8.dp),
+    )
 }
 
 /** Parses a rupee text field to paise (null when empty or invalid). */

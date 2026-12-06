@@ -279,6 +279,13 @@ data class RecurringDepositEntity(
 
 enum class InstallmentStatus { DUE, PAID, SKIPPED }
 
+/** What to do with RD installments that fell due before today (e.g. paid before the user had the app). Not stored. */
+enum class PastInstallments(val label: String, val detail: String) {
+    ALREADY_PAID("Already paid — don't change my balance", "Marks them paid. Use this if the money left your account before you entered its balance here."),
+    DEDUCT_FROM_ACCOUNT("Deduct from the linked account", "Records each installment as an investment debit on its due date."),
+    LEAVE_DUE("Leave them as due", "They stay unpaid and show as missed."),
+}
+
 @Serializable
 @Entity(tableName = "fin_rd_installments", indices = [Index("rdId")])
 data class RdInstallmentEntity(

@@ -39,13 +39,15 @@ import com.charan.wizsy.security.AppLock
 import com.charan.wizsy.ui.theme.HeroGradient
 import java.time.LocalDate
 
-private enum class Destination(val label: String, val icon: ImageVector) {
-    HOME("Home", Icons.Filled.Dashboard),
-    MONEY("Money", Icons.Filled.CurrencyRupee),
+/** Top-level areas: the greeting hub, the two trackers, and the profile. */
+private enum class Area { HUB, OFFICE, MONEY, PROFILE }
+
+/** Tabs inside the office tracker. */
+private enum class OfficeTab(val label: String, val icon: ImageVector) {
+    TODAY("Today", Icons.Filled.Today),
     CALENDAR("Calendar", Icons.Filled.CalendarMonth),
     INSIGHTS("Insights", Icons.Filled.Insights),
     FRIENDS("Friends", Icons.Filled.Group),
-    PROFILE("Profile", Icons.Filled.Person),
 }
 
 /**
@@ -82,7 +84,10 @@ fun AppRoot(
     }
 }
 
-/** Bottom bar on phones; switches to a navigation rail on tablets / landscape automatically. */
+/**
+ * Home hub → Office tracker (its own bottom bar / rail) or Money tracker (its own drawer), plus Profile.
+ * Back always steps towards the hub.
+ */
 @Composable
 private fun MainNavigation(
     onAuthenticated: () -> Unit,
@@ -91,55 +96,78 @@ private fun MainNavigation(
     pendingImport: Uri?,
     onImportConsumed: () -> Unit,
 ) {
-    var current by rememberSaveable { mutableStateOf(Destination.HOME) }
+    var area by rememberSaveable { mutableStateOf(Area.HUB) }
+    var officeTab by rememberSaveable { mutableStateOf(OfficeTab.TODAY) }
     var moneySection by remember { mutableStateOf<Section?>(null) }
     val friendsViewModel: FriendsViewModel = viewModel()
-    BackHandler(enabled = current != Destination.HOME) { current = Destination.HOME }
+    // Money handles back itself (sections → overview → hub).
+    BackHandler(enabled = area == Area.OFFICE && officeTab != OfficeTab.TODAY) { officeTab = OfficeTab.TODAY }
+    BackHandler(enabled = (area == Area.OFFICE && officeTab == OfficeTab.TODAY) || area == Area.PROFILE) { area = Area.HUB }
 
     // A friend's file opened from WhatsApp / Files → import it and show the Friends tab.
     LaunchedEffect(pendingImport) {
         if (pendingImport != null) {
-            current = Destination.FRIENDS
+            area = Area.OFFICE; officeTab = OfficeTab.FRIENDS
             friendsViewModel.importFile(pendingImport)
             onImportConsumed()
         }
     }
     // "Leave…" on a reminder → open that day in the calendar.
     LaunchedEffect(pendingMarkDate) {
-        if (pendingMarkDate != null) current = Destination.CALENDAR
+        if (pendingMarkDate != null) { area = Area.OFFICE; officeTab = OfficeTab.CALENDAR }
     }
+    val goHome = { area = Area.HUB }
+    SlideSwitch(area, forward = { old, new -> new.ordinal > old.ordinal }) { a ->
+        when (a) {
+            Area.HUB -> HubScreen(
+                onOpenOffice = { officeTab = OfficeTab.TODAY; area = Area.OFFICE },
+                onOpenMoney = { area = Area.MONEY },
+                onOpenProfile = { area = Area.PROFILE },
+            )
+            Area.OFFICE -> OfficeTracker(officeTab, { officeTab = it }, goHome, friendsViewModel, pendingMarkDate, onMarkDateConsumed)
+            Area.MONEY -> FinanceRoot(openSection = moneySection, onSectionConsumed = { moneySection = null }, onExit = goHome)
+            Area.PROFILE -> ProfileScreen(onAuthenticated, onOpenBackup = { moneySection = Section.BACKUP; area = Area.MONEY }, onBack = goHome)
+        }
+    }
+}
+
+/** Bottom bar on phones; switches to a navigation rail on tablets / landscape automatically. */
+@Composable
+private fun OfficeTracker(
+    tab: OfficeTab,
+    onTab: (OfficeTab) -> Unit,
+    onHome: () -> Unit,
+    friendsViewModel: FriendsViewModel,
+    pendingMarkDate: LocalDate?,
+    onMarkDateConsumed: () -> Unit,
+) {
     NavigationSuiteScaffold(
         navigationSuiteItems = {
-            Destination.entries.forEach { d ->
+            OfficeTab.entries.forEach { t ->
                 item(
-                    selected = current == d,
-                    onClick = { current = d },
-                    icon = { Icon(d.icon, contentDescription = null) },
-                    label = { NavLabel(d.label) },
+                    selected = tab == t,
+                    onClick = { onTab(t) },
+                    icon = { Icon(t.icon, contentDescription = null) },
+                    label = { NavLabel(t.label) },
                 )
             }
         },
     ) {
         // Tabs slide in the direction of travel along the bar.
-        SlideSwitch(current, forward = { old, new -> new.ordinal > old.ordinal }) { tab ->
-            when (tab) {
-                Destination.HOME -> HomeScreen(
-                    onOpenCalendar = { current = Destination.CALENDAR },
-                    onOpenInsights = { current = Destination.INSIGHTS },
-                )
-                Destination.CALENDAR -> CalendarScreen(openDate = pendingMarkDate, onOpenDateConsumed = onMarkDateConsumed)
-                Destination.INSIGHTS -> InsightsScreen()
-                Destination.FRIENDS -> FriendsScreen(friendsViewModel)
-                Destination.MONEY -> FinanceRoot(openSection = moneySection, onSectionConsumed = { moneySection = null })
-                Destination.PROFILE -> ProfileScreen(onAuthenticated, onOpenBackup = { moneySection = Section.BACKUP; current = Destination.MONEY })
+        SlideSwitch(tab, forward = { old, new -> new.ordinal > old.ordinal }) { t ->
+            when (t) {
+                OfficeTab.TODAY -> HomeScreen(onOpenCalendar = { onTab(OfficeTab.CALENDAR) }, onBack = onHome)
+                OfficeTab.CALENDAR -> CalendarScreen(openDate = pendingMarkDate, onOpenDateConsumed = onMarkDateConsumed)
+                OfficeTab.INSIGHTS -> InsightsScreen()
+                OfficeTab.FRIENDS -> FriendsScreen(friendsViewModel)
             }
         }
     }
 }
 
 /**
- * Six tabs share a phone-width bar, so keep labels on one line and stop very large system font sizes
- * from overflowing them (the rest of the app still follows the user's font size).
+ * Keep bar labels on one line and stop very large system font sizes from overflowing them
+ * (the rest of the app still follows the user's font size).
  */
 @Composable
 private fun NavLabel(text: String) {
@@ -170,7 +198,7 @@ private fun LockScreen(name: String?, onUnlock: () -> Unit) {
                 if (name.isNullOrBlank()) "Wizsy is locked" else "Welcome back, ${name.substringBefore(' ')}",
                 style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center,
             )
-            Text("Unlock to see your office days.", color = Color.White.copy(alpha = 0.85f))
+            Text("Unlock to continue.", color = Color.White.copy(alpha = 0.85f))
             Button(onClick = onUnlock, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = HeroGradient.first())) {
                 Icon(Icons.Filled.Fingerprint, null); Spacer(Modifier.width(8.dp)); Text("Unlock")
             }
@@ -198,7 +226,7 @@ private fun CreateProfileScreen(onAuthenticated: () -> Unit, viewModel: ProfileV
         AppBadge(Modifier.size(96.dp).align(Alignment.CenterHorizontally))
         Text("Welcome!", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, modifier = Modifier.align(Alignment.CenterHorizontally))
         Text(
-            "Create your profile to start tracking office days.",
+            "Create your profile to start tracking office days and money.",
             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
         )

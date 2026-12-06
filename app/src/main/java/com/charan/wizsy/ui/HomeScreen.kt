@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,19 +21,16 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.charan.wizsy.data.*
 import com.charan.wizsy.ui.theme.LocalStatusColors
 import java.time.LocalTime
-import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
 @Composable
 fun HomeScreen(
     onOpenCalendar: () -> Unit,
-    onOpenInsights: () -> Unit,
+    onBack: () -> Unit,
     insightsViewModel: InsightsViewModel = viewModel(),
     trackerViewModel: TrackerViewModel = viewModel(),
-    profileViewModel: ProfileViewModel = viewModel(),
 ) {
     val state by insightsViewModel.state.collectAsState()
-    val settings by profileViewModel.settings.collectAsState()
     val leaveSummaries by trackerViewModel.leaveSummaries.collectAsState()
     val home = state.home
     val leave = leaveSummaries[state.today.year] ?: LeaveSummary(state.today.year, null, emptyMap(), 0)
@@ -52,9 +50,10 @@ fun HomeScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Wizsy home") } },
                 title = {
                     Column {
-                        Text(greeting(settings?.profileName), fontWeight = FontWeight.Bold)
+                        Text("Office tracker", fontWeight = FontWeight.Bold)
                         Text(
                             state.today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")),
                             style = MaterialTheme.typography.labelLarge,
@@ -87,8 +86,7 @@ fun HomeScreen(
                 }
             }
             item(key = "breakdown") { AnimatedEntrance(2, Modifier.animateItem()) { MonthBreakdownCard(home.current, onOpenCalendar) } }
-            item(key = "recent") { AnimatedEntrance(3, Modifier.animateItem()) { RecentMonthsCard(home.recentMonths, home.currentMonth, onOpenInsights) } }
-            item(key = "leave") { AnimatedEntrance(4, Modifier.animateItem()) { LeaveBalanceCard(leave, onEdit = { editLeave = true }) } }
+            item(key = "leave") { AnimatedEntrance(3, Modifier.animateItem()) { LeaveBalanceCard(leave, onEdit = { editLeave = true }) } }
         }
     }
 
@@ -119,7 +117,7 @@ fun HomeScreen(
     }
 }
 
-private fun greeting(name: String?): String {
+internal fun greeting(name: String?): String {
     val hour = LocalTime.now().hour
     val part = when {
         hour < 12 -> "Good morning"
@@ -232,17 +230,13 @@ private fun MonthBreakdownCard(stats: MonthStats, onOpenCalendar: () -> Unit) {
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                segments.forEach { s -> LegendValue(s.color, s.label, s.value.toInt()) }
-                LegendValue(c.holiday, DayPlan.HOLIDAY.label(), stats.holidays)
+                // Only categories that actually happened this month, to keep the card short.
+                segments.filter { it.value > 0f }.forEach { s -> LegendValue(s.color, s.label, s.value.toInt()) }
+                if (stats.holidays > 0) LegendValue(c.holiday, DayPlan.HOLIDAY.label(), stats.holidays)
+                if (stats.prodSupport > 0) LegendValue(c.prodSupport, Labels.PROD_SUPPORT, stats.prodSupport)
+                if (stats.deployments > 0) LegendValue(c.prodDeployment, Labels.PROD_DEPLOYMENT, stats.deployments)
+                if (segments.all { it.value == 0f }) Text("Nothing logged yet", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            LegendValue(c.prodSupport, Labels.PROD_SUPPORT, stats.prodSupport)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            LegendValue(c.prodDeployment, Labels.PROD_DEPLOYMENT, stats.deployments)
         }
     }
 }
@@ -254,30 +248,5 @@ private fun LegendValue(color: Color, label: String, value: Int) {
         Spacer(Modifier.width(8.dp))
         Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.widthIn(min = 100.dp))
         Text("$value", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun RecentMonthsCard(months: List<MonthSummary>, current: YearMonth, onOpenInsights: () -> Unit) {
-    val c = LocalStatusColors.current
-    DashboardCard(
-        "Last 6 months",
-        action = { TextButton(onClick = onOpenInsights) { Text("Insights"); Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(16.dp)) } },
-    ) {
-        StackedBarChart(
-            bars = months.map { m ->
-                BarGroup(
-                    label = m.month.format(DateTimeFormatter.ofPattern("MMM")),
-                    segments = listOf(
-                        ChartSegment(m.stats.officeMandatory.toFloat(), c.mandatory),
-                        ChartSegment(m.stats.officeSelf.toFloat(), c.selfOffice),
-                        ChartSegment(m.stats.extraOffice.toFloat(), c.extra),
-                    ),
-                    target = m.stats.target,
-                    highlighted = m.month == current,
-                )
-            },
-        )
-        ChartLegend(officeChartLegend())
     }
 }

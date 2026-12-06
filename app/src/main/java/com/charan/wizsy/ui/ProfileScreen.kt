@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
@@ -35,6 +36,7 @@ import java.time.LocalDate
 fun ProfileScreen(
     onAuthenticated: () -> Unit,
     onOpenBackup: () -> Unit = {},
+    onBack: (() -> Unit)? = null,
     profileViewModel: ProfileViewModel = viewModel(),
     trackerViewModel: TrackerViewModel = viewModel(),
 ) {
@@ -59,7 +61,12 @@ fun ProfileScreen(
 
     val s = settings ?: AppSettings()
     Scaffold(
-        topBar = { CenterAlignedTopAppBar(title = { Text("Profile", fontWeight = FontWeight.Bold) }) },
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = { Text("Profile", fontWeight = FontWeight.Bold) },
+                navigationIcon = { onBack?.let { IconButton(onClick = it) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } } },
+            )
+        },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         LazyColumn(

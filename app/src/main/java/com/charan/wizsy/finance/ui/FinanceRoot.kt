@@ -42,15 +42,20 @@ enum class Section(val label: String, val icon: ImageVector) {
     CATEGORIES("Categories & Rules", Icons.Filled.Category),
 }
 
-/** Sections shown in the drawer (Categories is reached from Transactions / SMS). */
-private val DrawerSections = Section.entries.filter { it != Section.CATEGORIES }
+/** Drawer sections in labelled groups (Categories is reached from Transactions / SMS). */
+private val DrawerGroups = listOf(
+    "Everyday" to listOf(Section.OVERVIEW, Section.TRANSACTIONS, Section.SMS, Section.ACCOUNTS, Section.CARDS, Section.SCHEDULED),
+    "Savings" to listOf(Section.RD, Section.FD, Section.PF),
+    "Plan & analyse" to listOf(Section.REPORTS, Section.CALENDAR, Section.CALCULATORS),
+    "Settings" to listOf(Section.BACKUP, Section.SETTINGS),
+)
 
 /**
- * Entry point of the Money tab: device-authentication gate, then a drawer with the 13 finance sections.
- * [openSection] lets other tabs deep-link (e.g. Profile → Backup & Restore).
+ * Entry point of the Money tracker: device-authentication gate, then a drawer with the grouped finance sections.
+ * [openSection] lets other screens deep-link (e.g. Profile → Backup & Restore); [onExit] returns to the home hub.
  */
 @Composable
-fun FinanceRoot(openSection: Section? = null, onSectionConsumed: () -> Unit = {}, vm: FinanceViewModel = viewModel()) {
+fun FinanceRoot(openSection: Section? = null, onSectionConsumed: () -> Unit = {}, onExit: () -> Unit = {}, vm: FinanceViewModel = viewModel()) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsState()
     var unlocked by rememberSaveable { mutableStateOf(false) }
@@ -61,12 +66,14 @@ fun FinanceRoot(openSection: Section? = null, onSectionConsumed: () -> Unit = {}
         val activity = context as? FragmentActivity
         fun unlock() { activity?.let { AppLock.authenticate(it, "Unlock Money", onSuccess = { unlocked = true }) } }
         LaunchedEffect(Unit) { unlock() }
+        BackHandler(onBack = onExit)
         Box(Modifier.fillMaxSize().systemBarsPadding().padding(32.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Icon(Icons.Filled.Lock, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
                 Text("Money is locked", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Text("Your financial data is protected with your fingerprint, face or screen lock.", textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(onClick = ::unlock) { Icon(Icons.Filled.Fingerprint, null); Spacer(Modifier.width(8.dp)); Text("Unlock") }
+                TextButton(onClick = onExit) { Text("Back to home") }
             }
         }
         return
@@ -74,6 +81,7 @@ fun FinanceRoot(openSection: Section? = null, onSectionConsumed: () -> Unit = {}
 
     var section by rememberSaveable { mutableStateOf(Section.OVERVIEW) }
     LaunchedEffect(openSection) { if (openSection != null) { section = openSection; onSectionConsumed() } }
+    BackHandler(enabled = section == Section.OVERVIEW, onBack = onExit)
     BackHandler(enabled = section != Section.OVERVIEW) { section = if (section == Section.CATEGORIES) Section.TRANSACTIONS else Section.OVERVIEW }
 
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -89,16 +97,27 @@ fun FinanceRoot(openSection: Section? = null, onSectionConsumed: () -> Unit = {}
         drawerContent = {
             ModalDrawerSheet {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
-                    Text("Money", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 28.dp, vertical = 12.dp))
-                    DrawerSections.forEach { s ->
-                        NavigationDrawerItem(
-                            label = { Text(s.label) },
-                            icon = { Icon(s.icon, null) },
-                            badge = { if (s == Section.SMS && pending > 0) Badge { Text("$pending") } },
-                            selected = s == section,
-                            onClick = { section = s; scope.launch { drawer.close() } },
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                        )
+                    Text("Money tracker", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 28.dp, vertical = 12.dp))
+                    NavigationDrawerItem(
+                        label = { Text("Wizsy home") },
+                        icon = { Icon(Icons.Filled.Home, null) },
+                        selected = false,
+                        onClick = { scope.launch { drawer.close() }; onExit() },
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
+                    DrawerGroups.forEach { (title, sections) ->
+                        HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
+                        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 28.dp, vertical = 6.dp))
+                        sections.forEach { s ->
+                            NavigationDrawerItem(
+                                label = { Text(s.label) },
+                                icon = { Icon(s.icon, null) },
+                                badge = { if (s == Section.SMS && pending > 0) Badge { Text("$pending") } },
+                                selected = s == section,
+                                onClick = { section = s; scope.launch { drawer.close() } },
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -113,6 +132,7 @@ fun FinanceRoot(openSection: Section? = null, onSectionConsumed: () -> Unit = {}
                         if (pending > 0 && section != Section.SMS) {
                             IconButton(onClick = { section = Section.SMS }) { BadgedBox(badge = { Badge { Text("$pending") } }) { Icon(Icons.Filled.Sms, "SMS to review") } }
                         }
+                        IconButton(onClick = onExit) { Icon(Icons.Filled.Home, "Wizsy home") }
                     },
                 )
             },

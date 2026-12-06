@@ -27,7 +27,9 @@ fun RdScreen(vm: FinanceViewModel, s: FinanceSnapshot) {
     var expanded by remember { mutableStateOf<String?>(null) }
     var paying by remember { mutableStateOf<Pair<RecurringDepositEntity, RdInstallmentEntity>?>(null) }
     var closing by remember { mutableStateOf<RecurringDepositEntity?>(null) }
+    var catchingUp by remember { mutableStateOf<RecurringDepositEntity?>(null) }
     val active = s.rds.filter { it.status == DepositStatus.ACTIVE.name }
+    val today = LocalDate.now().toString()
 
     LazyColumn(contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -67,6 +69,9 @@ fun RdScreen(vm: FinanceViewModel, s: FinanceSnapshot) {
                 if (expanded == rd.id) {
                     HorizontalDivider()
                     if (status == DepositStatus.ACTIVE) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (inst.any { it.status == InstallmentStatus.DUE.name && it.dueDate <= today }) {
+                            Button(onClick = { catchingUp = rd }) { Text("Settle past installments") }
+                        }
                         OutlinedButton(onClick = { editing = rd }) { Text("Edit") }
                         OutlinedButton(onClick = { closing = rd }) { Text("Maturity / close") }
                     }
@@ -94,8 +99,18 @@ fun RdScreen(vm: FinanceViewModel, s: FinanceSnapshot) {
         }
     }
 
-    if (adding || editing != null) RdDialog(editing, s, onDismiss = { adding = false; editing = null }) { rd ->
-        vm.run("RD saved") { saveRd(rd, isNew = editing == null) }; adding = false; editing = null
+    if (adding || editing != null) RdDialog(editing, s, onDismiss = { adding = false; editing = null }) { rd, past ->
+        val isNew = editing == null
+        vm.run("RD saved") { saveRd(rd, isNew = isNew, past = past) }; adding = false; editing = null
+    }
+    catchingUp?.let { rd ->
+        val due = s.rdInstallments.filter { it.rdId == rd.id && it.status == InstallmentStatus.DUE.name && it.dueDate <= today }
+        var mode by remember(rd.id) { mutableStateOf(PastInstallments.ALREADY_PAID) }
+        EditorDialog("Past installments · ${rd.name}", { catchingUp = null }, saveLabel = "Apply", onSave = {
+            vm.run("Past installments updated") { settlePastRdInstallments(rd, mode) }; catchingUp = null
+        }) {
+            PastInstallmentsChooser(due.size, due.sumOf { it.amount }, mode, { mode = it }, s, rd.linkedAccountId)
+        }
     }
     paying?.let { (rd, i) ->
         var date by remember(i.id) { mutableStateOf(LocalDate.now().toString()) }
@@ -105,7 +120,8 @@ fun RdScreen(vm: FinanceViewModel, s: FinanceSnapshot) {
         }, extraAction = { TextButton(onClick = { vm.run("Skipped") { setInstallmentStatus(i, InstallmentStatus.SKIPPED) }; paying = null }) { Text("Skip") } }) {
             AmountRow("Amount", i.amount, bold = true)
             DateInput(date, { date = it }, "Paid on")
-            Selector("Paid from", account, s.accounts.map { it.id to it.name }, { account = it }, allowNone = true, noneLabel = "Already recorded / not tracked")
+            Selector("Paid from", account, s.accounts.map { it.id to it.name }, { account = it }, allowNone = true, noneLabel = "Already paid — don't change any balance")
+            NegativeBalanceWarning(s, account, i.amount)
             Text("If the bank SMS for this debit is in the SMS Inbox, confirm it there instead (as Investment → this RD) to avoid recording it twice.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -132,7 +148,7 @@ fun RdScreen(vm: FinanceViewModel, s: FinanceSnapshot) {
 }
 
 @Composable
-private fun RdDialog(existing: RecurringDepositEntity?, s: FinanceSnapshot, onDismiss: () -> Unit, onSave: (RecurringDepositEntity) -> Unit) {
+private fun RdDialog(existing: RecurringDepositEntity?, s: FinanceSnapshot, onDismiss: () -> Unit, onSave: (RecurringDepositEntity, PastInstallments) -> Unit) {
     var bank by remember { mutableStateOf(existing?.bankName ?: "") }
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var monthly by remember { mutableStateOf(existing?.monthlyInstallment.input()) }
@@ -142,13 +158,21 @@ private fun RdDialog(existing: RecurringDepositEntity?, s: FinanceSnapshot, onDi
     var comp by remember { mutableStateOf(enumOr(existing?.compounding, Compounding.QUARTERLY)) }
     var account by remember { mutableStateOf(existing?.linkedAccountId) }
     var number by remember { mutableStateOf(existing?.accountNumber ?: "") }
+    // New RDs started in the past most likely had those installments paid before the app was installed.
+    var past by remember { mutableStateOf(if (existing == null) PastInstallments.ALREADY_PAID else PastInstallments.LEAVE_DUE) }
     val ok = name.isNotBlank() && monthly.paise() != null && rate.toDoubleOrNull() != null && (tenure.toIntOrNull() ?: 0) in 1..240
+    val pastCount = remember(start, tenure, existing?.id, s.rdInstallments) {
+        val t = tenure.toIntOrNull()?.coerceIn(0, 240) ?: 0
+        val startDate = Dates.parse(start) ?: LocalDate.now()
+        val settled = existing?.let { e -> s.rdInstallments.filter { it.rdId == e.id && it.status != InstallmentStatus.DUE.name }.map { it.installmentNo }.toSet() }.orEmpty()
+        (1..t).count { n -> n !in settled && !startDate.plusMonths((n - 1).toLong()).isAfter(LocalDate.now()) }
+    }
     EditorDialog(if (existing == null) "Add RD" else "Edit RD", onDismiss, saveEnabled = ok, onSave = {
         val t = tenure.toInt()
         onSave((existing ?: RecurringDepositEntity(bankName = bank, name = name, monthlyInstallment = 0, interestRate = 0.0, tenureMonths = t, startDate = start, maturityDate = start)).copy(
             bankName = bank.trim(), name = name.trim(), monthlyInstallment = monthly.paise()!!, interestRate = rate.toDouble(), tenureMonths = t, startDate = start,
             maturityDate = LocalDate.parse(start).plusMonths(t.toLong()).toString(), compounding = comp.name, linkedAccountId = account, accountNumber = number.trim(),
-        ))
+        ), if (pastCount > 0) past else PastInstallments.LEAVE_DUE)
     }) {
         TextInput(bank, { bank = it }, "Bank")
         TextInput(name, { name = it }, "RD name")
@@ -159,9 +183,36 @@ private fun RdDialog(existing: RecurringDepositEntity?, s: FinanceSnapshot, onDi
         tenure.toIntOrNull()?.let { Text("Maturity: ${Dates.show(LocalDate.parse(start).plusMonths(it.toLong()))}", style = MaterialTheme.typography.bodySmall) }
         Selector("Compounding", comp, Compounding.entries.map { it to it.label }, { if (it != null) comp = it })
         Selector("Linked savings account", account, s.accounts.map { it.id to it.name }, { account = it }, allowNone = true)
+        if (pastCount > 0) {
+            HorizontalDivider()
+            PastInstallmentsChooser(pastCount, pastCount * (monthly.paise() ?: 0), past, { past = it }, s, account)
+            HorizontalDivider()
+        }
         TextInput(number, { number = it.filter(Char::isLetterOrDigit) }, "RD account number (optional)", supporting = "Lets the SMS parser link debits/credits like \"RD 5008…\" to this RD.")
         if (existing != null) Text("Changing amount / tenure rebuilds unpaid installments only; paid history is kept.", style = MaterialTheme.typography.bodySmall, color = EstimateColor)
     }
+}
+
+/**
+ * Asks what to do with installments that fell due before today. Deducting them all from the account can push its
+ * balance below zero when they were really paid before the opening balance was entered, so that risk is shown.
+ */
+@Composable
+private fun PastInstallmentsChooser(count: Int, total: Long, mode: PastInstallments, onMode: (PastInstallments) -> Unit, s: FinanceSnapshot, accountId: String?) {
+    Text("$count installment${if (count == 1) "" else "s"} (${Money.format(total, false)}) were due before today", fontWeight = FontWeight.SemiBold)
+    Text("Did you pay them before you started using Wizsy?", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    PastInstallments.entries.forEach { option ->
+        val enabled = option != PastInstallments.DEDUCT_FROM_ACCOUNT || accountId != null
+        Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
+            RadioButton(selected = mode == option, onClick = { onMode(option) }, enabled = enabled)
+            Column(Modifier.weight(1f).padding(top = 12.dp)) {
+                Text(option.label, style = MaterialTheme.typography.bodyMedium,
+                    color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline)
+                Text(if (enabled) option.detail else "Link a savings account first.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+    if (mode == PastInstallments.DEDUCT_FROM_ACCOUNT) NegativeBalanceWarning(s, accountId, total)
 }
 
 // ============================================================================ Fixed deposits
@@ -286,7 +337,11 @@ private fun FdDialog(existing: FixedDepositEntity?, s: FinanceSnapshot, onDismis
         Selector("Payout", payout, PayoutType.entries.map { it to it.label }, { if (it != null) payout = it })
         if (payout == PayoutType.CUMULATIVE) Selector("Compounding", comp, Compounding.entries.map { it to it.label }, { if (it != null) comp = it })
         Selector("Linked savings account", account, s.accounts.map { it.id to it.name }, { account = it }, allowNone = true)
-        if (existing == null && account != null) SwitchLine("Deduct principal from this account now", deduct, { deduct = it }, "Records an investment (not an expense). Leave off if the debit will come via SMS.")
+        if (existing == null && account != null) {
+            SwitchLine("Deduct principal from this account", deduct, { deduct = it },
+                "Records an investment (not an expense). Leave off if you opened this FD before using Wizsy, or if the debit will come via SMS.")
+            if (deduct) NegativeBalanceWarning(s, account, principal.paise() ?: 0)
+        }
         Selector("At maturity", instruction, MaturityInstruction.entries.map { it to it.label }, { if (it != null) instruction = it })
         TextInput(number, { number = it.filter(Char::isLetterOrDigit) }, "FD account number (optional)")
     }

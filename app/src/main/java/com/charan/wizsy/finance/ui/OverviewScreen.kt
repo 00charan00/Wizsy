@@ -3,6 +3,9 @@
 package com.charan.wizsy.finance.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -32,6 +35,8 @@ fun OverviewScreen(vm: FinanceViewModel, s: FinanceSnapshot, nav: (Section) -> U
     var pickCustom by remember { mutableStateOf(false) }
     var editItem by remember { mutableStateOf<ManualItemEntity?>(null) }
     var newItemKind by remember { mutableStateOf<ManualKind?>(null) }
+    var showBreakdown by rememberSaveable { mutableStateOf(false) }
+    var showMore by rememberSaveable { mutableStateOf(false) }
     val range = DateRange.of(period, custom = custom)
     val nw = remember(s) { Ledger.netWorth(s) }
     val flow = remember(s, range) { Ledger.flow(s, range) }
@@ -49,6 +54,14 @@ fun OverviewScreen(vm: FinanceViewModel, s: FinanceSnapshot, nav: (Section) -> U
             }
         }
         item { NetWorthHero(nw) }
+        item {
+            // Shortcuts to the most used sections, so the drawer isn't needed for everyday work.
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(Section.TRANSACTIONS, Section.ACCOUNTS, Section.CARDS, Section.RD, Section.FD, Section.REPORTS).forEach { sec ->
+                    AssistChip(onClick = { nav(sec) }, label = { Text(sec.label) }, leadingIcon = { Icon(sec.icon, null, Modifier.size(18.dp)) })
+                }
+            }
+        }
         if (s.pendingSms.isNotEmpty()) item {
             FinCard(onClick = { nav(Section.SMS) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -62,24 +75,12 @@ fun OverviewScreen(vm: FinanceViewModel, s: FinanceSnapshot, nav: (Section) -> U
             }
         }
         item {
-            FinCard {
-                SectionHeader("Financial summary")
-                AmountRow("Bank balance", nw.bank)
-                AmountRow("Cash", nw.cash)
+            FinCard(onClick = { showBreakdown = !showBreakdown }) {
+                SectionHeader("Where your money is") {
+                    Icon(if (showBreakdown) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (showBreakdown) "Hide" else "Show")
+                }
                 AmountRow("Total available money", nw.available, bold = true)
-                HorizontalDivider()
-                AmountRow("RD balance (principal paid)", nw.rd)
-                AmountRow("FD balance (principal)", nw.fd)
-                AmountRow("EPF balance", nw.epf)
-                AmountRow("EPS (pension, not withdrawable)", nw.eps, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (nw.otherAssets > 0) AmountRow("Other assets", nw.otherAssets)
-                AmountRow("Total assets", nw.assets, bold = true, color = PositiveColor)
-                HorizontalDivider()
-                AmountRow("Credit card outstanding", nw.cardOutstanding, color = if (nw.cardOutstanding > 0) NegativeColor else Color.Unspecified)
-                if (nw.loans > 0) AmountRow("Loans", nw.loans)
-                if (nw.borrowings > 0) AmountRow("Personal borrowings", nw.borrowings)
-                if (nw.otherLiabilities > 0) AmountRow("Other liabilities", nw.otherLiabilities)
-                AmountRow("Total liabilities", nw.liabilities, bold = true, color = NegativeColor)
+                if (showBreakdown) BreakdownRows(nw)
             }
         }
         item {
@@ -107,8 +108,14 @@ fun OverviewScreen(vm: FinanceViewModel, s: FinanceSnapshot, nav: (Section) -> U
             SectionHeader("Upcoming (next 30 days)") { TextButton(onClick = { nav(Section.CALENDAR) }) { Text("Calendar") } }
         }
         if (upcoming.isEmpty()) item { Text("Nothing due. Add scheduled payments, cards, RDs, FDs or PF to see them here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        items(upcoming.take(12)) { e -> EventRow(e) }
+        items(upcoming.take(5)) { e -> EventRow(e) }
+        if (upcoming.size > 5) item { TextButton(onClick = { nav(Section.CALENDAR) }) { Text("See all ${upcoming.size}") } }
         item {
+            OutlinedButton(onClick = { showMore = !showMore }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (showMore) "Hide other assets & history" else "Other assets, liabilities & history")
+            }
+        }
+        if (showMore) item {
             SectionHeader("Other assets & liabilities") {
                 Row {
                     TextButton(onClick = { newItemKind = ManualKind.ASSET }) { Text("+ Asset") }
@@ -116,15 +123,15 @@ fun OverviewScreen(vm: FinanceViewModel, s: FinanceSnapshot, nav: (Section) -> U
                 }
             }
         }
-        if (s.manualItems.isEmpty()) item { Text("Add gold, property, loans or money you owe / lent to include them in net worth.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        items(s.manualItems, key = { it.id }) { m ->
+        if (showMore && s.manualItems.isEmpty()) item { Text("Add gold, property, loans or money you owe / lent to include them in net worth.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (showMore) items(s.manualItems, key = { it.id }) { m ->
             FinCard(onClick = { editItem = m }) {
                 val cat = enumOr(m.category, ManualCategory.OTHER_ASSET)
                 AmountRow("${m.name} · ${cat.label}", m.value, color = if (m.kind == ManualKind.LIABILITY.name) NegativeColor else PositiveColor)
                 Text("As of ${Dates.show(m.asOfDate)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        item { NetWorthGrowth(s) }
+        if (showMore) item { NetWorthGrowth(s) }
     }
 
     if (pickCustom) {
@@ -151,6 +158,25 @@ fun OverviewScreen(vm: FinanceViewModel, s: FinanceSnapshot, nav: (Section) -> U
             onSave = { vm.run("Saved") { saveManualItem(it) }; editItem = null; newItemKind = null },
             onDelete = { vm.run("Deleted") { deleteManualItem(it) }; editItem = null })
     }
+}
+
+@Composable
+private fun BreakdownRows(nw: NetWorth) {
+    AmountRow("Bank balance", nw.bank)
+    AmountRow("Cash", nw.cash)
+    HorizontalDivider()
+    AmountRow("RD balance (principal paid)", nw.rd)
+    AmountRow("FD balance (principal)", nw.fd)
+    AmountRow("EPF balance", nw.epf)
+    AmountRow("EPS (pension, not withdrawable)", nw.eps, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (nw.otherAssets > 0) AmountRow("Other assets", nw.otherAssets)
+    AmountRow("Total assets", nw.assets, bold = true, color = PositiveColor)
+    HorizontalDivider()
+    AmountRow("Credit card outstanding", nw.cardOutstanding, color = if (nw.cardOutstanding > 0) NegativeColor else Color.Unspecified)
+    if (nw.loans > 0) AmountRow("Loans", nw.loans)
+    if (nw.borrowings > 0) AmountRow("Personal borrowings", nw.borrowings)
+    if (nw.otherLiabilities > 0) AmountRow("Other liabilities", nw.otherLiabilities)
+    AmountRow("Total liabilities", nw.liabilities, bold = true, color = NegativeColor)
 }
 
 @Composable
