@@ -17,6 +17,8 @@ data class HomeData(
     val today: DayEntity?,
     val needsMarking: List<LocalDate>,
     val recentMonths: List<MonthSummary>,
+    /** Next working day after today with an office plan (for "Next office day" on the home hub). */
+    val nextOfficeDay: LocalDate? = null,
 )
 
 data class YearInsights(
@@ -78,6 +80,7 @@ class InsightsViewModel(app: Application) : AndroidViewModel(app) {
                     date.isBefore(today) && date.isAfter(today.minusDays(31))
             }.keys.sorted(),
             recentMonths = (5 downTo 0).map { summary(currentMonth.minusMonths(it.toLong())) },
+            nextOfficeDay = (1L..31L).map { today.plusDays(it) }.firstOrNull { isOfficePlanOn(it, byDate[it]) },
         )
 
         val months = (1..12).map { summary(YearMonth.of(year, it)) }

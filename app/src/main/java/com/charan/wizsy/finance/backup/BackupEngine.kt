@@ -58,12 +58,22 @@ class BackupEngine(private val context: Context) {
 
     // ---------------------------------------------------------------- export
 
-    suspend fun collect(): BackupData = withContext(Dispatchers.IO) {
+    suspend fun collect(): BackupData {
+        val (o, f) = collectModules()
+        return BackupData(
+            office = o,
+            finance = f,
+            appSettings = SettingsRepository(context).exportJson(),
+            financeSettings = FinanceSettingsRepository(context).exportJson(),
+        )
+    }
+
+    /** All office + finance records (no settings). Also used by device sync. */
+    suspend fun collectModules(): Pair<OfficeModule, FinanceModule> = withContext(Dispatchers.IO) {
         val o = office.dao()
         val f = finance.dao()
-        BackupData(
-            office = OfficeModule(o.allDaysOnce(), o.allTargetsOnce(), o.allowancesOnce(), o.allFriendsOnce(), o.allFriendDaysOnce()),
-            finance = com.charan.wizsy.finance.backup.FinanceModule(
+        OfficeModule(o.allDaysOnce(), o.allTargetsOnce(), o.allowancesOnce(), o.allFriendsOnce(), o.allFriendDaysOnce()) to
+            FinanceModule(
                 accounts = f.allAccounts(), transactions = f.allTransactions(), categories = f.allCategories(), categoryRules = f.allRules(),
                 smsTransactions = f.allSms(), creditCards = f.allCards(), cardStatements = f.allStatements(),
                 scheduledPayments = f.allScheduled(), scheduledOccurrences = f.allOccurrences(), recurringDeposits = f.allRds(),
@@ -71,10 +81,7 @@ class BackupEngine(private val context: Context) {
                 providentFund = f.allPfAccounts(), pfEntries = f.allPfEntries(), manualAssetsLiabilities = f.allManualItems(),
                 netWorthHistory = f.allSnapshots(), reconciliations = f.allReconciliations(), auditHistory = f.allAudit(),
                 savedCalculations = f.allSavedCalculations(),
-            ),
-            appSettings = SettingsRepository(context).exportJson(),
-            financeSettings = FinanceSettingsRepository(context).exportJson(),
-        )
+            )
     }
 
     suspend fun encodeCurrent(encrypt: Boolean = true): Pair<String, BackupData> {
@@ -133,6 +140,18 @@ class BackupEngine(private val context: Context) {
         withContext(Dispatchers.IO) { file.writeText(text, Charsets.UTF_8) }
         BackupCodec.open(file.readText(Charsets.UTF_8), storedPassphrase())
         return file.absolutePath
+    }
+
+    /**
+     * Rolling copy of everything taken just before a device sync changes this device, overwritten each time.
+     * Written only when a backup passphrase is set, because the finance data must never be stored unencrypted.
+     */
+    suspend fun preSyncSnapshot() {
+        if (!hasPassphrase()) return
+        val (text, _) = encodeCurrent(encrypt = true)
+        withContext(Dispatchers.IO) {
+            File(File(context.noBackupFilesDir, "sync").apply { mkdirs() }, "pre-sync-backup.json").writeText(text, Charsets.UTF_8)
+        }
     }
 
     // ---------------------------------------------------------------- folder management
@@ -219,15 +238,32 @@ class BackupEngine(private val context: Context) {
      * [safetyBackup] first. For legacy (office-only) backups, finance data is left untouched.
      */
     suspend fun restoreFull(data: BackupData, officeOnly: Boolean): RestoreReport {
+        replaceOffice(data.office)
+        if (!officeOnly) {
+            replaceFinance(data.finance, "FULL_RESTORE", "${data.counts().values.sum()} records")
+            FinanceSettingsRepository(context).importJson(data.financeSettings)
+        }
+        SettingsRepository(context).importJson(data.appSettings)
+        return RestoreReport(data.counts().values.sum(), 0, emptyList(), validate(data))
+    }
+
+    /** Replaces all office tables in one transaction. */
+    suspend fun replaceOffice(m: OfficeModule) {
         val o = office.dao()
         office.withTransaction {
             o.deleteAllDays(); o.deleteAllTargets(); o.deleteAllAllowances(); o.deleteAllFriendDays(); o.deleteAllFriends()
-            o.upsertDays(data.office.days); o.upsertTargets(data.office.monthTargets); o.upsertAllowances(data.office.leaveAllowances)
-            o.upsertFriends(data.office.friends); o.upsertFriendDays(data.office.friendDays)
+            o.upsertDays(m.days); o.upsertTargets(m.monthTargets); o.upsertAllowances(m.leaveAllowances)
+            o.upsertFriends(m.friends); o.upsertFriendDays(m.friendDays)
         }
-        if (!officeOnly) {
-            val f = finance.dao()
-            val d = data.finance
+    }
+
+    /**
+     * Replaces all finance tables in one transaction (settings untouched). [action] is added to the audit log;
+     * device sync passes null so both devices end with identical tables.
+     */
+    suspend fun replaceFinance(d: FinanceModule, action: String?, details: String = "") {
+        val f = finance.dao()
+        run {
             finance.withTransaction {
                 f.clearAccounts(); f.clearTransactions(); f.clearCategories(); f.clearRules(); f.clearSms(); f.clearCards(); f.clearStatements()
                 f.clearScheduled(); f.clearOccurrences(); f.clearRds(); f.clearRdInstallments(); f.clearFds(); f.clearFdPayouts(); f.clearPfAccounts()
@@ -238,12 +274,9 @@ class BackupEngine(private val context: Context) {
                 f.upsertFds(d.fixedDeposits); f.upsertFdPayouts(d.fdPayouts); f.upsertPfAccounts(d.providentFund); f.upsertPfEntries(d.pfEntries)
                 f.upsertManualItems(d.manualAssetsLiabilities); f.upsertSnapshots(d.netWorthHistory); f.upsertReconciliations(d.reconciliations)
                 f.upsertAuditList(d.auditHistory); f.upsertSavedCalculations(d.savedCalculations)
-                f.insertAudit(AuditEntity(entity = "backup", entityId = "restore", action = "FULL_RESTORE", details = "${data.counts().values.sum()} records"))
+                if (action != null) f.insertAudit(AuditEntity(entity = "backup", entityId = "restore", action = action, details = details))
             }
-            FinanceSettingsRepository(context).importJson(data.financeSettings)
         }
-        SettingsRepository(context).importJson(data.appSettings)
-        return RestoreReport(data.counts().values.sum(), 0, emptyList(), validate(data))
     }
 
     /**

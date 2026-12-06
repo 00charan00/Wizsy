@@ -40,7 +40,7 @@ import com.charan.wizsy.ui.theme.HeroGradient
 import java.time.LocalDate
 
 /** Top-level areas: the greeting hub, the two trackers, and the profile. */
-private enum class Area { HUB, OFFICE, MONEY, PROFILE }
+private enum class Area { HUB, OFFICE, MONEY, PROFILE, SYNC }
 
 /** Tabs inside the office tracker. */
 private enum class OfficeTab(val label: String, val icon: ImageVector) {
@@ -102,7 +102,7 @@ private fun MainNavigation(
     val friendsViewModel: FriendsViewModel = viewModel()
     // Money handles back itself (sections → overview → hub).
     BackHandler(enabled = area == Area.OFFICE && officeTab != OfficeTab.TODAY) { officeTab = OfficeTab.TODAY }
-    BackHandler(enabled = (area == Area.OFFICE && officeTab == OfficeTab.TODAY) || area == Area.PROFILE) { area = Area.HUB }
+    BackHandler(enabled = (area == Area.OFFICE && officeTab == OfficeTab.TODAY) || area == Area.PROFILE || area == Area.SYNC) { area = Area.HUB }
 
     // A friend's file opened from WhatsApp / Files → import it and show the Friends tab.
     LaunchedEffect(pendingImport) {
@@ -123,10 +123,12 @@ private fun MainNavigation(
                 onOpenOffice = { officeTab = OfficeTab.TODAY; area = Area.OFFICE },
                 onOpenMoney = { area = Area.MONEY },
                 onOpenProfile = { area = Area.PROFILE },
+                onOpenSync = { area = Area.SYNC },
             )
             Area.OFFICE -> OfficeTracker(officeTab, { officeTab = it }, goHome, friendsViewModel, pendingMarkDate, onMarkDateConsumed)
             Area.MONEY -> FinanceRoot(openSection = moneySection, onSectionConsumed = { moneySection = null }, onExit = goHome)
             Area.PROFILE -> ProfileScreen(onAuthenticated, onOpenBackup = { moneySection = Section.BACKUP; area = Area.MONEY }, onBack = goHome)
+            Area.SYNC -> SyncScreen(onBack = goHome)
         }
     }
 }
@@ -179,7 +181,8 @@ private fun NavLabel(text: String) {
 
 @Composable
 private fun AppBadge(modifier: Modifier = Modifier) {
-    Box(modifier.clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(Color(0xFF014C9F), Color(0xFF191164))))) {
+    // Same navy as the launcher icon background, so the logo looks identical in the app.
+    Box(modifier.clip(RoundedCornerShape(28.dp)).background(Color(0xFF000521))) {
         Image(painterResource(R.mipmap.ic_launcher_foreground), contentDescription = null, Modifier.fillMaxSize())
     }
 }

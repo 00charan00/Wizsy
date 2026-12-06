@@ -10,6 +10,8 @@ import com.charan.wizsy.finance.data.FinanceSettingsRepository
 import com.charan.wizsy.finance.domain.FinanceSnapshot
 import com.charan.wizsy.finance.notify.FinanceReminders
 import com.charan.wizsy.finance.sms.SmsInboxScanner
+import com.charan.wizsy.sync.DeviceRole
+import com.charan.wizsy.sync.SyncStore
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -27,6 +29,9 @@ class FinanceViewModel(app: Application) : AndroidViewModel(app) {
         .catch { loadError.value = it.message ?: it.javaClass.simpleName }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val settings: StateFlow<FinanceSettings> = settingsRepo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, FinanceSettings())
+
+    /** COMPANION devices (e.g. a tablet) hide everything SMS-related; SMS transactions arrive via sync. */
+    val role: StateFlow<DeviceRole> = SyncStore.get(app).role
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message

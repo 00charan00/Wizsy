@@ -11,6 +11,8 @@ import androidx.core.content.ContextCompat
 import com.charan.wizsy.finance.data.FinanceRepository
 import com.charan.wizsy.finance.data.FinanceSettingsRepository
 import com.charan.wizsy.finance.notify.FinanceReminders
+import com.charan.wizsy.sync.DeviceRole
+import com.charan.wizsy.sync.SyncStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -30,6 +32,8 @@ class SmsReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 if (!FinanceSettingsRepository(context).current().smsEnabled) return@launch
+                // A companion device gets SMS transactions from the main phone via sync, never by itself.
+                if (SyncStore.get(context).role.value == DeviceRole.COMPANION) return@launch
                 val repo = FinanceRepository(context)
                 var added = 0
                 bySender.forEach { (sender, body, at) -> if (repo.ingestSms(sender, body, at) != null) added++ }

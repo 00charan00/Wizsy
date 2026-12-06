@@ -39,6 +39,8 @@ object FinanceReminders {
 
     suspend fun notifyPendingSms(context: Context) {
         if (!FinanceSettingsRepository(context).current().notifySms) return
+        // Pending SMS synced from the main phone are reviewed there, not on a companion.
+        if (com.charan.wizsy.sync.SyncStore.get(context).role.value == com.charan.wizsy.sync.DeviceRole.COMPANION) return
         val count = FinanceDatabase.get(context).dao().pendingSmsCount()
         if (count > 0) Notifications.finance(context, ID_SMS, "$count bank transaction${if (count == 1) "" else "s"} to review",
             "Open Money → SMS Inbox to confirm. Pending items don't change your balances until you confirm them.")

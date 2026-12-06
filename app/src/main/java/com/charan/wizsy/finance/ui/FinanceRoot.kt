@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.charan.wizsy.security.AppLock
+import com.charan.wizsy.sync.DeviceRole
 import kotlinx.coroutines.launch
 
 enum class Section(val label: String, val icon: ImageVector) {
@@ -90,7 +91,10 @@ fun FinanceRoot(openSection: Section? = null, onSectionConsumed: () -> Unit = {}
     val message by vm.message.collectAsState()
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it, withDismissAction = true); vm.clearMessage() } }
     val snapshot by vm.snapshot.collectAsState()
-    val pending = snapshot?.pendingSms?.size ?: 0
+    val role by vm.role.collectAsState()
+    val companion = role == DeviceRole.COMPANION
+    val pending = if (companion) 0 else snapshot?.pendingSms?.size ?: 0
+    LaunchedEffect(companion, section) { if (companion && section == Section.SMS) section = Section.OVERVIEW }
 
     ModalNavigationDrawer(
         drawerState = drawer,
@@ -108,7 +112,7 @@ fun FinanceRoot(openSection: Section? = null, onSectionConsumed: () -> Unit = {}
                     DrawerGroups.forEach { (title, sections) ->
                         HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp))
                         Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 28.dp, vertical = 6.dp))
-                        sections.forEach { s ->
+                        sections.filter { !(companion && it == Section.SMS) }.forEach { s ->
                             NavigationDrawerItem(
                                 label = { Text(s.label) },
                                 icon = { Icon(s.icon, null) },

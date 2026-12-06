@@ -43,6 +43,8 @@ fun OverviewScreen(vm: FinanceViewModel, s: FinanceSnapshot, nav: (Section) -> U
     val today = LocalDate.now()
     val upcoming = remember(s) { Ledger.events(s, DateRange(today.minusDays(7), today.plusDays(30)), today).filter { it.status != EventStatus.COMPLETED } }
     val keyLost = remember { vm.keyLostAt }
+    val role by vm.role.collectAsState()
+    val companion = role == com.charan.wizsy.sync.DeviceRole.COMPANION
 
     LazyColumn(contentPadding = ScreenPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (keyLost > 0) item {
@@ -62,7 +64,7 @@ fun OverviewScreen(vm: FinanceViewModel, s: FinanceSnapshot, nav: (Section) -> U
                 }
             }
         }
-        if (s.pendingSms.isNotEmpty()) item {
+        if (s.pendingSms.isNotEmpty() && !companion) item {
             FinCard(onClick = { nav(Section.SMS) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconBadge(Icons.Filled.Sms, EstimateColor)

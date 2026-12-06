@@ -56,6 +56,9 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("com.google.android.gms:play-services-location:21.3.0")
     implementation("com.google.android.gms:play-services-auth:21.3.0")
+    // Device-to-device sync (phone ↔ tablet) over Bluetooth / Wi-Fi, no internet needed.
+    // 19.4+ ships Kotlin 2.4 metadata, which this project's Kotlin 2.0 compiler can't read; bump with Kotlin.
+    implementation("com.google.android.gms:play-services-nearby:19.3.0")
     // Personal finance: JSON backup format + encrypted local database (SQLCipher, key wrapped by Android Keystore).
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     // 4.6.x is the newest line built against androidx.sqlite 2.4 / Kotlin 2.0 (matches Room 2.6.1 here).
