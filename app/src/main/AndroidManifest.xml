@@ -12,9 +12,9 @@
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <application
-        android:name=".OfficeTrackerApp"
-        android:theme="@style/Theme.OfficeTracker"
-        android:label="Office Day Tracker"
+        android:name=".WizsyApp"
+        android:theme="@style/Theme.Wizsy"
+        android:label="Wizsy"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="true"

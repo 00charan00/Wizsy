@@ -1,4 +1,4 @@
-# Office Day Tracker (Android)
+# Wizsy (Android)
 
 An offline-first Android starter app using Kotlin, Jetpack Compose, Room, and DataStore dependency support.
 
@@ -38,20 +38,20 @@ SMS Inbox, Credit Cards, Scheduled Payments, RD, FD, Provident Fund, Reports, Ca
 
 ## Open in Android Studio
 1. Extract the ZIP.
-2. Open the `OfficeDayTracker` folder in Android Studio.
+2. Open the `Wizsy` folder in Android Studio.
 3. Allow Gradle sync and install the Android SDK platform 35 if prompted.
 4. Run the `app` configuration on an Android device or emulator (Android 8.0 / API 26 or newer).
 
 ## Google Drive sync setup (one time)
 Drive sync needs a Google Cloud project so Google lets the app ask for Drive access. No keys or secrets go into the app.
 
-1. Go to https://console.cloud.google.com, create a project (e.g. "Office Day Tracker").
+1. Go to https://console.cloud.google.com, create a project (e.g. "Wizsy").
 2. **APIs & Services → Library** → enable **Google Drive API**.
 3. **OAuth consent screen** (Google Auth Platform) → User type **External**, app name, your email.
    - **Data access / Scopes**: add `.../auth/drive.file` and `.../auth/drive.readonly`.
    - **Audience / Test users**: add your Gmail and every friend's Gmail who will use the app.
 4. **Credentials → Create credentials → OAuth client ID → Android**:
-   - Package name: `com.charan.officetracker`
+   - Package name: `com.charan.officetracker` (the app's install ID, kept from before the rename to Wizsy so existing installs update in place)
    - SHA-1: the signing certificate of the APK you install. For the debug build:
      `keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android` (or `./gradlew signingReport`).
      If you sign a release APK for friends, add a second Android client with the release key's SHA-1.
