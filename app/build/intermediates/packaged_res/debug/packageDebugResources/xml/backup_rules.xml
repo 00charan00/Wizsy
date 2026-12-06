@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older auto backup. Same policy as data_extraction_rules.xml: no financial data is uploaded. -->
+<full-backup-content>
+    <exclude domain="database" path="finance.db" />
+    <exclude domain="database" path="finance.db-wal" />
+    <exclude domain="database" path="finance.db-shm" />
+    <exclude domain="sharedpref" path="finance_secrets.xml" />
+    <exclude domain="sharedpref" path="finance_db_state.xml" />
+    <exclude domain="file" path="datastore/finance_settings.preferences_pb" />
+</full-backup-content>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.charan.officetracker.finance.LedgerAndInterestTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-06T10:47:28.832Z" hostname="fedoracs" time="0.041">
+  <properties/>
+  <testcase name="pfSplitRespectsEpsCeiling" classname="com.charan.officetracker.finance.LedgerAndInterestTest" time="0.003"/>
+  <testcase name="rdMaturityMatchesBankFormula" classname="com.charan.officetracker.finance.LedgerAndInterestTest" time="0.009"/>
+  <testcase name="fdQuarterlyPayouts" classname="com.charan.officetracker.finance.LedgerAndInterestTest" time="0.004"/>
+  <testcase name="transfersAndCardPaymentsAreNotIncomeOrExpense" classname="com.charan.officetracker.finance.LedgerAndInterestTest" time="0.008"/>
+  <testcase name="scheduleAdvanceKeepsMonthEndAnchor" classname="com.charan.officetracker.finance.LedgerAndInterestTest" time="0.008"/>
+  <testcase name="transactionsBeforeOpeningDateAreIgnored" classname="com.charan.officetracker.finance.LedgerAndInterestTest" time="0.0"/>
+  <testcase name="fdCumulativeOneYearQuarterly" classname="com.charan.officetracker.finance.LedgerAndInterestTest" time="0.009"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

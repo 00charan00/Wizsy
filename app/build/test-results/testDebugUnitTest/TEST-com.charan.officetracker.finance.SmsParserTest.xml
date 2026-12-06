@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.charan.officetracker.finance.SmsParserTest" tests="14" skipped="0" failures="0" errors="0" timestamp="2026-12-06T10:47:28.880Z" hostname="fedoracs" time="0.069">
+  <properties/>
+  <testcase name="keepsDebitThatMentionsNeverShareOtp" classname="com.charan.officetracker.finance.SmsParserTest" time="0.052"/>
+  <testcase name="ignoresBalanceEnquiry" classname="com.charan.officetracker.finance.SmsParserTest" time="0.001"/>
+  <testcase name="salaryCredit" classname="com.charan.officetracker.finance.SmsParserTest" time="0.003"/>
+  <testcase name="case4_transferDebitWithBalance" classname="com.charan.officetracker.finance.SmsParserTest" time="0.004"/>
+  <testcase name="case3_rdCreditWithBalance" classname="com.charan.officetracker.finance.SmsParserTest" time="0.003"/>
+  <testcase name="case2_upiDebit" classname="com.charan.officetracker.finance.SmsParserTest" time="0.001"/>
+  <testcase name="ignoresFailed" classname="com.charan.officetracker.finance.SmsParserTest" time="0.0"/>
+  <testcase name="cardSpendHdfcStyle" classname="com.charan.officetracker.finance.SmsParserTest" time="0.002"/>
+  <testcase name="ignoresOtp" classname="com.charan.officetracker.finance.SmsParserTest" time="0.0"/>
+  <testcase name="ignoresPromo" classname="com.charan.officetracker.finance.SmsParserTest" time="0.001"/>
+  <testcase name="ignoresOtpWithoutPastTense" classname="com.charan.officetracker.finance.SmsParserTest" time="0.0"/>
+  <testcase name="case1_creditCardRefund" classname="com.charan.officetracker.finance.SmsParserTest" time="0.001"/>
+  <testcase name="ignoresFutureDebit" classname="com.charan.officetracker.finance.SmsParserTest" time="0.0"/>
+  <testcase name="moneyFormatIndianGrouping" classname="com.charan.officetracker.finance.SmsParserTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
